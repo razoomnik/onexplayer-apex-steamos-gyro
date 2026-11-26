@@ -23,13 +23,16 @@ class Plugin:
     RGB_DESCRIPTOR_PREFIX = bytes([0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01])
     RGB_PACKET_SIZE = 64
     RGB_MIN_COMMAND_INTERVAL = 0.25
+    POWER_SUPPLY_DIR = Path("/sys/class/power_supply")
+    # Below this the battery is idle; a working charge block reads 0 W.
+    IDLE_WATTS = 1.0
 
     async def _main(self) -> None:
         self._fix_lock = asyncio.Lock()
         self._led_lock = asyncio.Lock()
         self._last_led_write = 0.0
         self._led_reapply_task: Optional[asyncio.Task] = None
-        decky.logger.info("Apex Fixes v0.3.0 loaded")
+        decky.logger.info("Apex Fixes v0.3.1 loaded")
 
         settings = self._load_settings()
         saved_led_state = settings.get("joystick_leds_enabled")
@@ -146,6 +149,40 @@ class Plugin:
                 "mode": mode, "capacity": capacity, "limit": limit,
                 "battery_status": status}
 
+    @classmethod
+    def _battery_flow(cls, status: str) -> Dict[str, Any]:
+        # The EC can keep reporting "Charging" at 0 W while blocked, so the
+        # measured power decides. Without a reading, fall back to the status.
+        power_w: Optional[float] = None
+        ac_online: Optional[bool] = None
+        try:
+            battery = next(p for p in sorted(cls.POWER_SUPPLY_DIR.glob("BAT*"))
+                           if (p / "capacity").is_file())
+            if (battery / "power_now").is_file():
+                power = int((battery / "power_now").read_text())
+            else:
+                power = (int((battery / "current_now").read_text()) *
+                         int((battery / "voltage_now").read_text()) // 1000000)
+            power_w = round(abs(power) / 1000000, 1)
+        except (OSError, ValueError, StopIteration):
+            pass
+        try:
+            ac_online = any(
+                (p / "type").read_text().strip() in ("Mains", "USB") and
+                (p / "online").read_text().strip() == "1"
+                for p in cls.POWER_SUPPLY_DIR.iterdir() if (p / "online").is_file())
+        except OSError:
+            pass
+        flowing = power_w is None or power_w >= cls.IDLE_WATTS
+        return {"power_w": power_w, "ac_online": ac_online,
+                "charging": status == "Charging" and flowing,
+                "discharging": status == "Discharging" and flowing}
+
+    async def _read_charge_state(self) -> Dict[str, Any]:
+        state = self._parse_charge_state(await self._charge_helper("status"))
+        state.update(self._battery_flow(state["battery_status"]))
+        return state
+
     def _get_charge_lock(self) -> asyncio.Lock:
         if not hasattr(self, "_charge_lock"):
             self._charge_lock = asyncio.Lock()
@@ -154,7 +191,7 @@ class Plugin:
     async def get_charge_state(self) -> Dict[str, Any]:
         async with self._get_charge_lock():
             try:
-                return self._parse_charge_state(await self._charge_helper("status"))
+                return await self._read_charge_state()
             except Exception as exc:
                 return {"ok": False, "available": False, "blocked": None,
                         "message": str(exc) or type(exc).__name__}
@@ -166,7 +203,7 @@ class Plugin:
         async with self._get_charge_lock():
             try:
                 await self._charge_helper("block" if blocked else "allow")
-                state = self._parse_charge_state(await self._charge_helper("status"))
+                state = await self._read_charge_state()
                 if state["blocked"] != blocked:
                     raise RuntimeError("Charge mode changed before confirmation")
                 state["message"] = ("Charge block enabled." if blocked else "Charging allowed.")

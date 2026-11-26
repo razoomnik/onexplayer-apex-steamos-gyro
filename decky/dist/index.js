@@ -46,6 +46,8 @@ function ChargeControl() {
   const mounted = useRef(false);
   const changing = useRef(false);
   const generation = useRef(0);
+  // Several polls in a row, so the lag right after switching is not reported.
+  const chargingPolls = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -55,7 +57,10 @@ function ChargeControl() {
       const current = generation.current;
       try {
         const next = await getChargeState();
-        if (active && current === generation.current) setState(next);
+        if (active && current === generation.current) {
+          chargingPolls.current = next.blocked && next.charging ? chargingPolls.current + 1 : 0;
+          setState(next);
+        }
       } catch (error) {
         if (active && current === generation.current) {
           setState({ available: false, message: String(error) });
@@ -71,6 +76,7 @@ function ChargeControl() {
     if (changing.current || !state?.available) return;
     changing.current = true;
     generation.current += 1;
+    chargingPolls.current = 0;
     setBusy(true);
     try {
       const result = await setChargeBlocked(blocked);
@@ -85,12 +91,18 @@ function ChargeControl() {
     }
   };
 
+  // The EC can report "Charging" at 0 W while blocked; the backend judges by power.
+  const watts = typeof state?.power_w === "number" ? ` ${state.power_w.toFixed(1)} W` : "";
+  const flow = state?.charging ? `charging${watts}` : state?.discharging ? `discharging${watts}` :
+    watts ? `idle${watts}` : state?.battery_status;
   const description = busy ? "Applying…" : !state ? "Reading battery…" :
     !state.available ? (state.message || "Battery control unavailable") :
-    `Battery ${state.capacity}% · ${state.battery_status}. ` +
-    (state.blocked && state.battery_status === "Charging"
-      ? "Block is set, but the battery reports charging. Status can take several seconds to update."
-      : state.blocked ? "Charging is blocked." : "Charging is allowed.");
+    `Battery ${state.capacity}% · ${flow}. ` +
+    (state.blocked && chargingPolls.current >= 3
+      ? "Block is set, but the battery is still charging."
+      : state.blocked && state.ac_online && state.discharging
+        ? "Charging is blocked; the adapter cannot cover the load, so the battery is discharging."
+        : state.blocked ? "Charging is blocked." : "Charging is allowed.");
   return jsx(PanelSection, {
     title: "Battery",
     children: jsx(PanelSectionRow, {

@@ -4,9 +4,12 @@ Version 0.3.0 adds **Battery → Block charging** to the existing joystick LED
 control and Wi-Fi recovery actions. ON means charging is blocked; OFF allows it.
 The switch reads the actual Apex EC mode, including changes made by the Plasma
 widget. It does not save or reapply a conflicting software preference at startup.
-The battery's reported charging status may take several seconds to update after
-a command. Missing battery, unsupported device and command failures are shown
-in the panel; an unknown state cannot be toggled.
+Version 0.3.1 judges the battery by its measured power instead of the status
+string: the EC can keep reporting `Charging` at 0 W while the block works. The
+panel warns only after three polls in a row with at least 1 W of charging power
+while blocked, and notes when the battery discharges on AC because the adapter
+cannot cover the load. Missing battery, unsupported device and command failures
+are shown in the panel; an unknown state cannot be toggled.
 
 ## Install on SteamOS
 

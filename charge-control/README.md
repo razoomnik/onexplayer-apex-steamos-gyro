@@ -37,8 +37,15 @@ This fix implements manual charge blocking, not automatic 50% charge cycling.
 
 The installer requests sudo for the root helper, then installs the Plasma widget
 as the desktop user. Enable **Onexfly: зарядка** in the system tray if necessary.
-Closed lock means block; open lock means allow. A warning is shown if the battery
-reports charging while the block is selected. ACPI status updates can be delayed.
+Closed lock means block; open lock means allow. A warning is shown only when
+the battery draws at least 1 W of charging power for three readings in a row
+while the block is selected: the EC can keep reporting `Charging` at 0 W, so the
+status string alone is not trusted. The tooltip also notes when the battery
+discharges on AC because the adapter cannot cover the load.
+
+Battery readings come from sysfs every 5 s without root. The EC mode needs
+pkexec, which logs each call, so it is read every 2 minutes, after each click,
+and as soon as charging power appears while the block is shown.
 
 For terminal-only use: `sudo bash install-system.sh`. To install only the widget
 when the helper is already present: `bash install-plasmoid.sh`.

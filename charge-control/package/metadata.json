@@ -5,7 +5,7 @@
     "Description": "Переключение зарядки аккумулятора Onexfly Apex",
     "Icon": "object-locked",
     "Category": "Hardware Control",
-    "Version": "1.1.0",
+    "Version": "1.2.0",
     "EnabledByDefault": true
   },
   "KPackageStructure": "Plasma/Applet",

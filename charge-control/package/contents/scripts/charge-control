@@ -5,5 +5,33 @@ case "${1:-}" in
         # Read and write the same Apex-specific registers through the restricted helper.
         exec timeout 20s pkexec --disable-internal-agent /home/.onexfly-charge-helper/charge-helper "$1"
         ;;
-    *) printf 'Usage: %s status|allow|block\n' "$0" >&2; exit 2 ;;
+    battery)
+        # Battery readings need no root, so frequent polling avoids pkexec and its journal entries.
+        bat=
+        for candidate in /sys/class/power_supply/BAT*; do
+            if [[ -r $candidate/capacity ]]; then
+                bat=$candidate
+                break
+            fi
+        done
+        if [[ -z $bat ]]; then
+            printf 'Батарея не найдена\n' >&2
+            exit 1
+        fi
+        if [[ -r $bat/power_now ]]; then
+            power=$(<"$bat/power_now")
+        else
+            power=$(( $(<"$bat/current_now") * $(<"$bat/voltage_now") / 1000000 ))
+        fi
+        ac=0
+        for supply in /sys/class/power_supply/*; do
+            type=$(<"$supply/type")
+            if [[ ($type == Mains || $type == USB) && $(<"$supply/online") == 1 ]]; then
+                ac=1
+            fi
+        done
+        # capacity|status|power_uW|ac_online
+        printf '%s|%s|%s|%s\n' "$(<"$bat/capacity")" "$(<"$bat/status")" "${power#-}" "$ac"
+        ;;
+    *) printf 'Usage: %s status|allow|block|battery\n' "$0" >&2; exit 2 ;;
 esac

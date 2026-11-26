@@ -24,4 +24,4 @@ install -o root -g root -m 644 "$ROOT/dist/index.js" "$TARGET/dist/index.js"
 install -o root -g root -m 755 "$ROOT/scripts/charge-helper" "$TARGET/scripts/charge-helper"
 install -o root -g root -m 755 "$ROOT/scripts/wifi-recovery.sh" "$TARGET/scripts/wifi-recovery.sh"
 systemctl restart plugin_loader.service
-printf 'Apex Fixes 0.3.0 installed. Open Decky > Apex Fixes > Battery.\n'
+printf 'Apex Fixes 0.3.1 installed. Open Decky > Apex Fixes > Battery.\n'
